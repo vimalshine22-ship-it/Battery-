@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="pa">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Mobile Battery → WLED (300 LEDs + Limited Flow)</title>
+  <style>
+    body { 
+      background:#0d1117; color:#fff; font-family:Arial; 
+      text-align:center; padding:20px; margin:0;
+    }
+    .battery-display { 
+      font-size:3em; margin:20px; padding:20px; 
+      border:3px solid #4caf50; border-radius:15px; 
+      display:inline-block; min-width:200px;
+    }
+    .charging-indicator {
+      font-size:1.5em; margin:10px 0; padding:15px;
+      border-radius:10px; font-weight:bold;
+    }
+    .charging-on { 
+      background:linear-gradient(45deg, #0066cc, #4da6ff);
+      color:#fff; animation: pulse 2s infinite;
+    }
+    .charging-off { 
+      background:linear-gradient(45deg, #cc0000, #ff4d4d);
+      color:#fff; animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 0.8; }
+      50% { opacity: 1; }
+    }
+    .battery-bar { 
+      width:100%; height:40px; border:2px solid #fff; 
+      border-radius:20px; margin:20px 0; overflow:hidden;
+      background:#333;
+    }
+    .battery-fill { 
+      height:100%; transition:width 0.5s ease;
+      background:linear-gradient(90deg, #ff0000, #ffff00, #00ff00);
+    }
+    .led-display {
+      margin:20px 0; padding:15px; background:#1a1a1a;
+      border-radius:10px; font-size:1.2em;
+      display:flex; justify-content:space-around;
+      flex-wrap:wrap;
+    }
+    .led-info {
+      background:#333; padding:10px; border-radius:8px;
+      margin:5px; min-width:120px;
+    }
+    button { 
+      margin:10px; padding:15px 25px; font-size:1.1em; 
+      border:none; border-radius:8px; cursor:pointer; 
+    }
+    .start { background:#4caf50; color:#fff; }
+    .stop { background:#f44336; color:#fff; }
+    .test { background:#2196f3; color:#fff; }
+    .update { background:#ff9800; color:#fff; }
+    .info { 
+      background:#1a1a1a; padding:15px; border-radius:10px; 
+      margin:20px 0; text-align:left;
+    }
+    .status { 
+      margin:15px 0; padding:10px; background:#333; 
+      border-radius:5px; font-size:1.1em;
+    }
+    .warning { 
+      color:#ff9800; font-size:0.9em; 
+      background:#332200; padding:10px; border-radius:5px;
+    }
+    .success {
+      color:#4caf50; font-size:0.9em;
+      background:#003300; padding:10px; border-radius:5px;
+    }
+    input[type="text"], input[type="number"] {
+      background:#333; color:#fff; border:1px solid #666;
+      padding:8px; border-radius:3px; width:150px;
+      font-size:1em;
+    }
+    select {
+      background:#333; color:#fff; border:1px solid #666;
+      padding:8px; border-radius:3px; font-size:1em;
+    }
+    .led-config {
+      background:#2a2a2a; padding:15px; border-radius:10px;
+      margin:20px 0; border:2px solid #4caf50;
+    }
+    .preset-buttons {
+      margin:10px 0;
+    }
+    .preset-btn {
+      background:#555; color:#fff; padding:8px 15px;
+      margin:5px; border:none; border-radius:5px;
+      cursor:pointer; font-size:0.9em;
+    }
+    .preset-btn:hover { background:#777; }
+    .flow-info {
+      background:#1a1a2a; padding:15px; border-radius:10px;
+      margin:20px 0; border:2px solid #2196f3;
+    }
+  </style>
+</head>
+<body>
+  <h1>📱 Mobile Battery → WLED (Limited Flow Effects)</h1>
+  
+  <div class="battery-display" id="batteryLevel">--</div>
+  
+  <div class="charging-indicator" id="chargingStatus">
+    🔌 Charging Status: Unknown
+  </div>
+  
+  <div class="battery-bar">
+    <div class="battery-fill" id="batteryFill" style="width:0%"></div>
+  </div>
+  
+  <div class="led-display">
+    <div class="led-info">
+      💡 Active LEDs<br><strong><span id="ledsCount">0</span>/<span id="totalLeds">300</span></strong>
+    </div>
+    <div class="led-info">
+      🎨 Battery Color<br><strong><span id="currentColor">None</span></strong>
+    </div>
+    <div class="led-info">
+      🌊 Flow Effect<br><strong><span id="flowEffect">None</span></strong>
+    </div>
+    <div class="led-info">
+      📊 Effect Range<br><strong><span id="effectRange">0</span> LEDs</strong>
+    </div>
+  </div>
+
+  <!-- LED Configuration Section -->
+  <div class="led-config">
+    <h3>🔧 LED Strip Configuration</h3>
+    
+    <div>
+      <label>💡 Total LEDs Count: </label>
+      <input type="number" id="led_count" value="300" min="1" max="1000" 
+             onchange="updateLEDCount()" style="width:100px;">
+      <button class="update" onclick="updateLEDCount()">Update Count</button>
+    </div>
+    
+    <div class="preset-buttons">
+      <strong>📋 Quick Presets:</strong><br>
+      <button class="preset-btn" onclick="setLEDPreset(60)">60 LEDs</button>
+      <button class="preset-btn" onclick="setLEDPreset(144)">144 LEDs</button>
+      <button class="preset-btn" onclick="setLEDPreset(300)" style="background:#4caf50;">300 LEDs</button>
+      <button class="preset-btn" onclick="setLEDPreset(350)">350 LEDs</button>
+      <button class="preset-btn" onclick="setLEDPreset(500)">500 LEDs</button>
+    </div>
+    
+    <div class="success" id="ledUpdateStatus" style="display:none">
+      ✅ LED count updated successfully!
+    </div>
+  </div>
+
+  <!-- Flow Effects Info -->
+  <div class="flow-info">
+    <h3>🌊 Limited Flow Effects</h3>
+    <p>🔌 <strong>Charging Connected:</strong> Blue flow ONLY on battery % LEDs</p>
+    <p>🔋 <strong>Battery Mode:</strong> Red wave ONLY on battery % LEDs</p>
+    <p>⭐ <strong>Smart Range:</strong> Effects limited to glowing LEDs only</p>
+    <p>💡 <strong>Example:</strong> 75% battery = Flow effects on 225 LEDs only</p>
+  </div>
+  
+  <button class="start" id="startBtn" onclick="startMonitoring()">🔋 Start Battery Monitor</button>
+  <button class="stop" id="stopBtn" onclick="stopMonitoring()" disabled>⏹️ Stop Monitor</button>
+  <button class="test" onclick="testWLED()">🧪 Test WLED</button>
+  
+  <div class="status" id="status">Status: Ready to monitor battery with limited flow effects</div>
+  
+  <div class="info">
+    <h3>📊 WLED Settings:</h3>
+    <p>🎯 WLED IP Address: <input type="text" id="wled_ip" value="192.168.29.18"></p>
+    <p>🔄 Update Interval: <select id="interval">
+      <option value="1000">1 second</option>
+      <option value="2000" selected>2 seconds</option>
+      <option value="5000">5 seconds</option>
+    </select></p>
+    <p>🌈 Battery Colors + Limited Flow Effects:
+      <br>🔴 0-20%: Red | 🟡 21-50%: Yellow | 🟢 51-100%: Green
+      <br>🔵 Charging: Blue flow on active LEDs only
+      <br>🔴 Not Charging: Red wave on active LEDs only
+    </p>
+  </div>
+  
+  <div class="warning" id="browserWarning" style="display:none">
+    ⚠️ Battery API not supported in your browser. Please use Chrome on Android.
+  </div>
+
+<script>
+let batteryAPI = null;
+let monitoringActive = false;
+let updateInterval = null;
+let TOTAL_LEDS = 300;
+let lastChargingState = null;
+
+// Update LED count function
+function updateLEDCount() {
+  let newCount = parseInt(document.getElementById('led_count').value);
+  
+  if (newCount < 1 || newCount > 1000) {
+    alert('⚠️ LED count should be between 1 and 1000');
+    document.getElementById('led_count').value = TOTAL_LEDS;
+    return;
+  }
+  
+  TOTAL_LEDS = newCount;
+  document.getElementById('totalLeds').textContent = TOTAL_LEDS;
+  
+  let statusDiv = document.getElementById('ledUpdateStatus');
+  statusDiv.style.display = 'block';
+  statusDiv.innerHTML = `✅ LED count updated to ${TOTAL_LEDS} LEDs!`;
+  
+  setTimeout(() => {
+    statusDiv.style.display = 'none';
+  }, 3000);
+  
+  if (monitoringActive) {
+    let batteryInfo = getBatteryLevel();
+    if (batteryInfo) {
+      updateBatteryDisplay(batteryInfo);
+    }
+  }
+}
+
+// Set LED preset
+function setLEDPreset(count) {
+  document.getElementById('led_count').value = count;
+  updateLEDCount();
+}
+
+// Check if Battery API is supported
+async function checkBatterySupport() {
+  if ('getBattery' in navigator) {
+    try {
+      batteryAPI = await navigator.getBattery();
+      return true;
+    } catch(e) {
+      console.error("Battery API error:", e);
+      return false;
+    }
+  }
+  return false;
+}
+
+// Get current battery level
+function getBatteryLevel() {
+  if (batteryAPI) {
+    let level = Math.round(batteryAPI.level * 100);
+    let charging = batteryAPI.charging;
+    return { level, charging };
+  }
+  return null;
+}
+
+// Update charging status display
+function updateChargingStatus(charging) {
+  let statusDiv = document.getElementById('chargingStatus');
+  
+  if (charging) {
+    statusDiv.className = 'charging-indicator charging-on';
+    statusDiv.innerHTML = '🔌 ⚡ CHARGING CONNECTED';
+    document.getElementById('flowEffect').textContent = 'Blue Limited Flow';
+  } else {
+    statusDiv.className = 'charging-indicator charging-off';
+    statusDiv.innerHTML = '🔋 📱 BATTERY MODE';
+    document.getElementById('flowEffect').textContent = 'Red Limited Wave';
+  }
+}
+
+// Update UI with battery info
+function updateBatteryDisplay(batteryInfo) {
+  if (!batteryInfo) return;
+  
+  let { level, charging } = batteryInfo;
+  
+  document.getElementById('batteryLevel').innerHTML = 
+    level + '%<br>' + (charging ? '🔌 Charging' : '🔋 Battery');
+  
+  document.getElementById('batteryFill').style.width = level + '%';
+  
+  updateChargingStatus(charging);
+  
+  let ledsToGlow = Math.round((level / 100) * TOTAL_LEDS);
+  document.getElementById('ledsCount').textContent = ledsToGlow;
+  document.getElementById('totalLeds').textContent = TOTAL_LEDS;
+  document.getElementById('effectRange').textContent = ledsToGlow;
+}
+
+// Get color based on battery level
+function getBatteryColor(level) {
+  if (level <= 20) {
+    document.getElementById('currentColor').textContent = 'Red (Low)';
+    return [255, 0, 0];
+  } else if (level <= 50) {
+    document.getElementById('currentColor').textContent = 'Yellow (Medium)';
+    return [255, 255, 0];
+  } else {
+    document.getElementById('currentColor').textContent = 'Green (Good)';
+    return [0, 255, 0];
+  }
+}
+
+// Send battery level to WLED with LIMITED flow effects
+async function sendToWLED(batteryLevel, charging) {
+  let wledIP = document.getElementById('wled_ip').value.trim();
+  
+  // Calculate how many LEDs to light up for battery level
+  let ledsToGlow = Math.round((batteryLevel / 100) * TOTAL_LEDS);
+  let [r, g, b] = getBatteryColor(batteryLevel);
+  
+  let wledData;
+  
+  if (charging) {
+    // CHARGING: Blue flowing effect ONLY on battery % LEDs (Limited Range)
+    wledData = {
+      "on": true,
+      "bri": 255,
+      "seg": [{
+        "id": 0,
+        "start": 0,
+        "stop": ledsToGlow,  // Effects ONLY up to battery %
+        "col": [[r, g, b], [0, 100, 255]], // Battery color + Blue accent
+        "fx": 28, // Chase effect 
+        "sx": 180, // Medium speed
+        "ix": 120, // Intensity
+        "rev": false // Forward direction
+      }, {
+        "id": 1,
+        "start": ledsToGlow, // From battery % onwards
+        "stop": TOTAL_LEDS,   // Rest of the LEDs
+        "col": [[0, 0, 0]],   // COMPLETELY OFF - No effects
+        "fx": 0,              // Solid (off)
+        "sx": 0,
+        "ix": 0
+      }]
+    };
+  } else {
+    // NOT CHARGING: Red wave effect ONLY on battery % LEDs (Limited Range)
+    wledData = {
+      "on": true,
+      "bri": 255,
+      "seg": [{
+        "id": 0,
+        "start": 0,
+        "stop": ledsToGlow,  // Effects ONLY up to battery %
+        "col": [[r, g, b], [255, 50, 0]], // Battery color + Red accent
+        "fx": 13, // Running effect
+        "sx": 120,
+        "ix": 100,
+        "rev": true // Reverse direction
+      }, {
+        "id": 1,
+        "start": ledsToGlow, // From battery % onwards
+        "stop": TOTAL_LEDS,   // Rest of the LEDs  
+        "col": [[0, 0, 0]],   // COMPLETELY OFF - No effects
+        "fx": 0,              // Solid (off)
+        "sx": 0,
+        "ix": 0
+      }]
+    };
+  }
+  
+  try {
+    let response = await fetch(`http://${wledIP}/json/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(wledData)
+    });
+    
+    if (response.ok) {
+      let flowDirection = charging ? "Blue Flow (Limited)" : "Red Wave (Limited)";
+      document.getElementById('status').innerHTML = 
+        `✅ ${batteryLevel}% → Effects on ${ledsToGlow}/${TOTAL_LEDS} LEDs | ${flowDirection}`;
+      return true;
+    } else {
+      throw new Error('WLED connection failed');
+    }
+  } catch (error) {
+    document.getElementById('status').innerHTML = 
+      `❌ WLED Error: ${error.message}`;
+    return false;
+  }
+}
+
+// Test WLED connection
+async function testWLED() {
+  let wledIP = document.getElementById('wled_ip').value.trim();
+  
+  try {
+    let testData = {
+      "on": true,
+      "bri": 150,
+      "seg": [{
+        "id": 0,
+        "start": 0,
+        "stop": TOTAL_LEDS,
+        "fx": 9, // Rainbow effect
+        "sx": 128,
+        "ix": 128
+      }]
+    };
+    
+    let response = await fetch(`http://${wledIP}/json/state`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(testData)
+    });
+    
+    if (response.ok) {
+      document.getElementById('status').innerHTML = 
+        `🌈 WLED Test Successful! Rainbow on ${TOTAL_LEDS} LEDs.`;
+      
+      setTimeout(() => {
+        fetch(`http://${wledIP}/json/state`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({"on": false})
+        });
+      }, 3000);
+    } else {
+      throw new Error('WLED connection failed');
+    }
+  } catch (error) {
+    document.getElementById('status').innerHTML = 
+      `❌ WLED Test Failed: ${error.message}`;
+  }
+}
+
+// Main monitoring function
+async function monitorBattery() {
+  let batteryInfo = getBatteryLevel();
+  
+  if (batteryInfo) {
+    updateBatteryDisplay(batteryInfo);
+    
+    if (lastChargingState !== batteryInfo.charging) {
+      lastChargingState = batteryInfo.charging;
+      setTimeout(() => {
+        sendToWLED(batteryInfo.level, batteryInfo.charging);
+      }, 200);
+    } else {
+      await sendToWLED(batteryInfo.level, batteryInfo.charging);
+    }
+  }
+}
+
+// Start monitoring
+async function startMonitoring() {
+  let supported = await checkBatterySupport();
+  
+  if (!supported) {
+    document.getElementById('browserWarning').style.display = 'block';
+    document.getElementById('status').innerHTML = 
+      '❌ Battery API not supported. Use Chrome on Android!';
+    return;
+  }
+  
+  document.getElementById('browserWarning').style.display = 'none';
+  monitoringActive = true;
+  
+  document.getElementById('startBtn').disabled = true;
+  document.getElementById('stopBtn').disabled = false;
+  
+  monitorBattery();
+  
+  let intervalMs = parseInt(document.getElementById('interval').value);
+  updateInterval = setInterval(monitorBattery, intervalMs);
+  
+  document.getElementById('status').innerHTML = 
+    `🔄 Limited flow effects active → Update every ${intervalMs/1000}s`;
+}
+
+// Stop monitoring
+function stopMonitoring() {
+  monitoringActive = false;
+  
+  if (updateInterval) {
+    clearInterval(updateInterval);
+    updateInterval = null;
+  }
+  
+  document.getElementById('startBtn').disabled = false;
+  document.getElementById('stopBtn').disabled = true;
+  
+  let wledIP = document.getElementById('wled_ip').value.trim();
+  fetch(`http://${wledIP}/json/state`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({"on": false})
+  }).catch(() => {});
+  
+  document.getElementById('status').innerHTML = 
+    `⏹️ Monitoring stopped. All LEDs turned off.`;
+  document.getElementById('ledsCount').textContent = '0';
+  document.getElementById('currentColor').textContent = 'None';
+  document.getElementById('flowEffect').textContent = 'None';
+  document.getElementById('effectRange').textContent = '0';
+  document.getElementById('chargingStatus').innerHTML = '🔌 Charging Status: Stopped';
+  document.getElementById('chargingStatus').className = 'charging-indicator';
+}
+
+// Battery event listeners
+window.addEventListener('load', async () => {
+  let supported = await checkBatterySupport();
+  
+  if (supported && batteryAPI) {
+    batteryAPI.addEventListener('levelchange', () => {
+      if (monitoringActive) monitorBattery();
+    });
+    
+    batteryAPI.addEventListener('chargingchange', () => {
+      if (monitoringActive) {
+        setTimeout(monitorBattery, 300);
+      }
+    });
+  }
+  
+  updateLEDCount();
+});
+</script>
+</body>
+</html>
